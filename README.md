@@ -131,6 +131,14 @@ See `DEMO.md` for the class demo script.
 - Sample mean historical returns (the optimizer's default expected-return
   estimator) are notoriously noisy over short windows — consider CAPM-based
   or shrinkage expected-return estimators for a 5-asset universe.
+- Backtest vs live drift policy: the backtest measures drift against the last
+  traded target (`drift_reference="last_traded"`); the live engine re-optimizes
+  each cycle and measures against that fresh target, so it can trade more often.
+  Run `python robustness_check.py --drift-policy` (needs live data) to measure the gap.
+- Holdings outside `TICKERS` are ignored with a warning by default; set
+  `LIQUIDATE_OUT_OF_UNIVERSE=true` to sell them (dedicated accounts only).
+- A rejected order halts the remaining orders in that cycle; the failure is
+  recorded in the audit log's trades JSON and the dashboard marks it PARTIAL.
 - The backtest is a simplified daily-close model; it doesn't model
   intraday liquidity, partial fills, or borrowing costs.
 - No corporate-action handling beyond what `yfinance`'s adjusted close

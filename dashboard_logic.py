@@ -138,7 +138,8 @@ def load_audit_events(limit: int = 50) -> pd.DataFrame:
         "Time": raw["ts"].map(fmt_ts),
         "Max drift (pp)": raw["drift"].map(_max_drift).round(2),
         "Trades": raw["trades"].map(lambda j: len(json.loads(j)) if j else 0),
-        "Mode": raw["executed"].map(lambda e: "executed" if e else "dry-run"),
+        "Mode": [("PARTIAL — order failed" if '"failed": true' in (t or "") else
+                  ("executed" if e else "dry-run")) for t, e in zip(raw["trades"], raw["executed"])],
     })
 
 

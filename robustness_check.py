@@ -13,7 +13,8 @@ This is diagnostic, not production code — it does not change USE_ML_FORECASTER
 or wire anything into the live engine. It exists to answer one question
 honestly: was the result you saw real, or a favorable draw?
 
-Usage: python robustness_check.py
+Usage: python robustness_check.py [--drift-policy]
+  --drift-policy  compare backtest drift policy vs the live engine's (trade count, final value)
 """
 from __future__ import annotations
 import logging
@@ -22,7 +23,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 
 import config
-from backtest import compare_strategies
+from backtest import compare_strategies, run_backtest
 from data_feed import DataFeedError
 
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -94,5 +95,26 @@ def run_robustness_check(offsets_months=END_DATE_OFFSETS_MONTHS, **backtest_kwar
     return results
 
 
+def compare_drift_policies(price_data=None, **kw) -> pd.DataFrame:
+    """
+    Measures the gap between the backtest's default drift policy ("last_traded") and the live
+    engine's ("fresh_target": re-optimize every check, measure drift against that). Reports
+    trade count and final value for each. Needs live price data unless price_data is passed.
+    """
+    rows = []
+    for ref in ("last_traded", "fresh_target"):
+        res = run_backtest(drift_reference=ref, price_data=price_data, **kw)
+        rows.append({"drift_reference": ref,
+                     "trades": int(res["rebalanced"].sum()),
+                     "final_value": float(res["portfolio_value"].iloc[-1])})
+    out = pd.DataFrame(rows)
+    print(out.to_string(index=False))
+    return out
+
+
 if __name__ == "__main__":
-    run_robustness_check()
+    import sys
+    if "--drift-policy" in sys.argv:
+        compare_drift_policies()
+    else:
+        run_robustness_check()

@@ -17,7 +17,8 @@ from pathlib import Path
 import config
 from data_feed import get_price_history, get_latest_prices
 from optimizer import compute_target_weights, apply_cash_buffer
-from portfolio_state import compute_current_weights, compute_drift, needs_rebalance, build_trade_list
+from portfolio_state import (compute_current_weights, compute_drift, needs_rebalance,
+                             build_trade_list, split_universe)
 from broker_alpaca import AlpacaBroker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -95,6 +96,14 @@ def run_rebalance_cycle(dry_run: bool = True, force: bool = False) -> dict:
     broker = AlpacaBroker()
     positions = broker.get_positions()
     cash = broker.get_cash()
+    positions, out_of_universe = split_universe(positions, config.TICKERS, config.LIQUIDATE_OUT_OF_UNIVERSE)
+    if out_of_universe:
+        names = ", ".join(f"{p.ticker} (${p.market_value:,.0f})" for p in out_of_universe)
+        if config.LIQUIDATE_OUT_OF_UNIVERSE:
+            logger.warning("Holdings outside the universe will be SOLD (LIQUIDATE_OUT_OF_UNIVERSE=true): %s", names)
+        else:
+            logger.warning("Ignoring holdings outside the universe (nothing will be sold; set "
+                           "LIQUIDATE_OUT_OF_UNIVERSE=true to sell them): %s", names)
     current_weights = compute_current_weights(positions, cash)
 
     drift = compute_drift(current_weights, target_weights)
@@ -108,7 +117,14 @@ def run_rebalance_cycle(dry_run: bool = True, force: bool = False) -> dict:
         if trade_instructions:
             results = broker.submit_trades(trade_instructions, dry_run=dry_run)
             trades = [r for r in results]
-            executed = not dry_run
+            sent = [r for r in trades if r.get("order_id")]
+            failed = [r for r in trades if r.get("failed")]
+            # "executed" means at least one real order reached the broker, even if a later one failed.
+            executed = (not dry_run) and bool(sent)
+            if failed:
+                logger.error("PARTIAL EXECUTION: %d order(s) sent, %d failed (%s). Check the broker account "
+                             "and the audit log before the next cycle.", len(sent), len(failed),
+                             failed[0].get("error"))
         else:
             logger.info("Drift exceeded threshold but all deltas were below MIN_TRADE_NOTIONAL.")
     else:

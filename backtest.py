@@ -1,8 +1,12 @@
 """
 Minimal backtest: on each calendar check, re-optimizes weights on a rolling
 lookback and trades ONLY if the current allocation has drifted more than
-config.DRIFT_THRESHOLD from the last-set target — matching the live engine's
-hybrid calendar + drift-gated policy, not a fixed trading schedule. Charges
+config.DRIFT_THRESHOLD — a calendar + drift-gated policy, not a fixed trading schedule.
+NOTE on fidelity to the live engine: by default (drift_reference="last_traded") drift is
+measured against the last TRADED target. The live engine instead re-optimizes every cycle
+and measures drift against that FRESH target, which can trade more often. Pass
+drift_reference="fresh_target" to mimic the live engine; see robustness_check.py for the
+side-by-side comparison. Charges
 an assumed cost per trade and keeps an explicit cash position (earning
 config.RISK_FREE_RATE) between rebalances rather than letting it wash out
 into the risky assets. This is a simplification (no intraday fills, no
@@ -95,8 +99,12 @@ def run_backtest(start_lookback: int = config.LOOKBACK_DAYS,
                   drift_threshold: float = config.DRIFT_THRESHOLD,
                   mu_source: str = "historical",
                   end_date: Optional[object] = None,
-                  price_data: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+                  price_data: Optional[pd.DataFrame] = None,
+                  drift_reference: str = "last_traded") -> pd.DataFrame:
     """
+    drift_reference: "last_traded" (default; drift vs the last target actually traded) or
+        "fresh_target" (re-optimize at every check and measure drift vs that fresh target,
+        which is what the live engine does).
     mu_source: "historical" (default, production behavior) or "ml"
     (EXPERIMENTAL — see config.USE_ML_FORECASTER's docstring and the EDA
     notebook's §9 gate before trusting "ml" results; the gate did not clear).
@@ -131,7 +139,7 @@ def run_backtest(start_lookback: int = config.LOOKBACK_DAYS,
     # from being silently renormalized away on non-rebalance days.
     weights = pd.Series(0.0, index=config.TICKERS + [CASH])
     weights[config.TICKERS] = 1.0 / len(config.TICKERS)  # start equal-weight, no cash, pre-first-optimization
-    last_target = weights.copy()  # drift is measured against this, not a freshly recomputed target
+    last_target = weights.copy()  # default drift reference (see drift_reference)
 
     portfolio_value = [1.0]
     weight_history = []
@@ -157,19 +165,29 @@ def run_backtest(start_lookback: int = config.LOOKBACK_DAYS,
         is_calendar_check = (i - start_lookback) % rebalance_every_n_days == 0
         if is_calendar_check:
             n_checks += 1
-            # drift is measured on risky-asset weights only, against the last TRADED
-            # target (not a freshly recomputed one) — matching "any position drifts
-            # more than X% from target" in the live engine's policy.
-            drift = (weights[config.TICKERS] - last_target[config.TICKERS]).abs().max()
+            # drift is measured on risky-asset weights only. Reference is the last TRADED
+            # target by default; with drift_reference="fresh_target" it is a target
+            # re-optimized right now (the live engine's behavior).
             first_rebalance = (i == start_lookback)
+            window = prices.iloc[i - start_lookback:i]
+
+            def _fresh():
+                mu = None
+                if mu_source == "ml":   # only evaluated when we actually optimize
+                    mu = ml_provider.mu_for(window, benchmark.iloc[i - start_lookback:i], config.TICKERS, today)
+                return _optimize_target(window, fallback=weights, today=today, mu_override=mu)
+
+            target = None
+            if drift_reference == "fresh_target" or first_rebalance:
+                target = _fresh()
+                ref = target
+            else:
+                ref = last_target
+            drift = (weights[config.TICKERS] - ref[config.TICKERS]).abs().max()
 
             if first_rebalance or drift > drift_threshold:
-                window = prices.iloc[i - start_lookback:i]
-                mu_override = None
-                if mu_source == "ml":
-                    bench_window = benchmark.iloc[i - start_lookback:i]
-                    mu_override = ml_provider.mu_for(window, bench_window, config.TICKERS, today)
-                target = _optimize_target(window, fallback=weights, today=today, mu_override=mu_override)
+                if target is None:
+                    target = _fresh()
 
                 # turnover cost is computed over TICKERS only — moving into/out of CASH
                 # is the mirror image of the asset trades already counted, not a second trade.

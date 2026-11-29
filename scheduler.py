@@ -18,9 +18,13 @@ logger = logging.getLogger(__name__)
 def _job():
     try:
         force = config.REBALANCE_MODE == "calendar"
-        run_rebalance_cycle(dry_run=True, force=force)  # flip dry_run=False only after review
+        summary = run_rebalance_cycle(dry_run=True, force=force)  # flip dry_run=False only after review
+        if any(t.get("failed") for t in summary.get("trades", [])):
+            logger.error("Cycle finished with FAILED orders — see the audit log for exactly what was sent.")
     except Exception:
-        logger.exception("Rebalance cycle failed — no trades were placed this run.")
+        # The cycle raised before finishing. Orders may or may not have been sent, so don't
+        # claim otherwise: the audit log (when written) and the broker account are the record.
+        logger.exception("Rebalance cycle raised an error — verify orders at the broker and check the audit log.")
         # Wire up config.TELEGRAM_* alerting here for production use.
 
 

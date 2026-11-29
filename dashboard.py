@@ -280,7 +280,7 @@ def about():
 | 10 | `scheduler.py` | Run the cycle automatically. | Calendar or drift-based schedule using APScheduler; currently dry-run only, and a failed cycle places no trades. |
 | 11 | `forecaster.py`, `features.py` | Test whether machine learning can beat the baseline. | Ridge / LightGBM return forecaster with walk-forward evaluation, information coefficient and hit rate; `features.py` builds its inputs (volatility, momentum, drawdown, beta). Experimental, and it failed the pre-registered gate. |
 | 12 | `robustness_check.py` | Check results aren't a lucky window. | Runs the strategy comparison across six historical end dates and reports how often each approach wins. |
-| 13 | `tests/` | Prove the code does what we claim. | 21 offline tests (no network, keys or broker): unit, integration and a stubbed full-cycle system test, including a regression test for the audit-log bug. |
+| 13 | `tests/` | Prove the code does what we claim. | 26 offline tests (no network, keys or broker): unit, integration and a stubbed full-cycle system test, including a regression test for the audit-log bug. |
 """)
     st.markdown("**ML status:** Ridge and LightGBM are experimental and intentionally NOT used for the main "
                 "recommendation because the Phase 3 validation gate did not pass.")
@@ -291,16 +291,20 @@ def about():
 - **Safe broker defaults:** the command-line engine is dry-run by default and targets an Alpaca **paper** account (`ALPACA_PAPER`).
 - **Secrets stay out of code:** API keys come from environment variables; `.env` is git-ignored; the dashboard needs no keys.
 - **Audit trail:** every engine cycle is logged to SQLite with timestamp, targets, current weights, drift and trades.
-- **Fails closed:** it refuses to trade on a missing or invalid price rather than trading blind.
+- **Fails closed:** it refuses to trade on a missing or invalid price rather than trading blind. If an order is rejected mid-batch, the engine halts the rest, records the failure in the audit log (shown as "PARTIAL") and logs an error.
+- **Safe with unexpected holdings:** stocks outside the configured universe are ignored with a warning and never sold, unless you opt in with `LIQUIDATE_OUT_OF_UNIVERSE=true`.
 - **Validated inputs:** holdings that total over 100% are rejected; weights are bounded to 5–40%.
-- **Tested:** 21 offline tests, including a regression test for the audit-log serialization bug.
+- **Tested:** 26 offline tests, including a regression test for the audit-log serialization bug.
 """)
     st.caption("This is a student project. These are good engineering practices, not a claim of enterprise "
                "certification or regulatory compliance.")
 
     st.subheader("Limitations")
     st.markdown("Offline data is synthetic. Simulated position quantities may be fractional and the order list is "
-                "an estimate, not an executable trading plan.")
+                "an estimate, not an executable trading plan. The backtest measures drift against the last traded target, "
+                "whereas the live engine re-optimizes every cycle and measures against the fresh target, so the live "
+                "engine may trade more often than the backtest shows; `robustness_check.py --drift-policy` quantifies "
+                "the gap on live data.")
 
 
 {"Overview & Rebalance": overview, "Backtest Replay": replay, "Backtest & Model": backtest,

@@ -50,6 +50,15 @@ ML_FORECASTER_MODEL_TYPE: str = "ridge"   # ridge, not lightgbm — see forecast
 ML_FORECASTER_HORIZON_DAYS: int = 5       # matches the weekly calendar cadence
 ML_FORECASTER_RETRAIN_DAYS: int = 21      # ~monthly; backtest.py retrains only when the model is this stale
 
+# --- Holdings outside the universe --------------------------------------------
+# If the broker account holds a stock that is NOT in TICKERS (e.g. you swapped AMZN for META,
+# or the account has an unrelated position):
+#   False (default, safe): ignore it in the drift and sizing math and log a loud warning.
+#                          Nothing is sold, and it can't trigger rebalances or distort order sizes.
+#   True:                  treat it as a target of 0% and SELL it. Destructive for unrelated holdings,
+#                          so only enable it for an account dedicated to this strategy.
+LIQUIDATE_OUT_OF_UNIVERSE: bool = os.getenv("LIQUIDATE_OUT_OF_UNIVERSE", "false").lower() == "true"
+
 # --- Cost / execution assumptions ----------------------------------------
 EST_COMMISSION_PER_TRADE: float = 0.0   # most US equity brokers are $0/trade now
 EST_SLIPPAGE_BPS: float = 5.0           # assumed slippage in basis points

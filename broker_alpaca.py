@@ -67,7 +67,15 @@ class AlpacaBroker:
                 results.append({"dry_run": True, **payload})
                 continue
 
-            order = self.client.submit_order(LimitOrderRequest(**payload))
+            # A failure partway through must not hide the orders already sent: record the
+            # error in the results (so the caller still audits what happened) and STOP —
+            # a half-built rebalance is safer than continuing to send more orders.
+            try:
+                order = self.client.submit_order(LimitOrderRequest(**payload))
+            except Exception as exc:  # broker/network/buying-power errors
+                logger.error("Order FAILED for %s %s: %s — halting remaining orders.", t.side, t.ticker, exc)
+                results.append({"failed": True, "error": f"{type(exc).__name__}: {exc}", **payload})
+                break
             logger.info("Submitted order id=%s %s %s @ %.2f", order.id, t.side, t.ticker, limit_price)
             # Alpaca returns order.id as a uuid.UUID, which json.dumps can't
             # serialize — stringify at the source so results are log-safe.

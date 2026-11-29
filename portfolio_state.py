@@ -27,6 +27,19 @@ class TradeInstruction:
     reason: str
 
 
+def split_universe(positions: List[Position], tickers: List[str], liquidate: bool):
+    """
+    Separates holdings outside the configured universe.
+    Returns (positions_to_manage, out_of_universe). With liquidate=False the out-of-universe
+    holdings are dropped from the managed set (ignored); with liquidate=True they stay in it
+    so build_trade_list sells them.
+    """
+    out = [p for p in positions if p.ticker not in tickers]
+    if not out or liquidate:
+        return positions, out
+    return [p for p in positions if p.ticker in tickers], out
+
+
 def compute_current_weights(positions: List[Position], cash: float) -> Dict[str, float]:
     total = sum(p.market_value for p in positions) + cash
     if total <= 0:
@@ -60,10 +73,18 @@ def build_trade_list(
     current_by_ticker = {p.ticker: p for p in positions}
     trades: List[TradeInstruction] = []
 
-    for ticker, target_w in target_weights.items():
+    # Every target ticker, plus any held ticker with no target (only present when the caller
+    # chose to liquidate out-of-universe holdings): those get a 0% target, i.e. a full sale.
+    all_tickers = list(target_weights) + [t for t in current_by_ticker if t not in target_weights]
+    for ticker in all_tickers:
         if ticker == "CASH":
             continue
+        in_target = ticker in target_weights
+        target_w = target_weights.get(ticker, 0.0)
         price = latest_prices.get(ticker)
+        if (price is None or price <= 0) and not in_target:
+            held = current_by_ticker[ticker]
+            price = held.market_value / held.qty if held.qty else None   # the position's own price
         if price is None or price <= 0:
             raise ValueError(f"Missing/invalid latest price for {ticker}; refusing to trade blind.")
 
@@ -84,7 +105,8 @@ def build_trade_list(
             qty=round(qty, 4),
             est_price=round(exec_price, 2),
             est_notional=round(abs(delta_value), 2),
-            reason=f"drift-to-target ({'under' if delta_value>0 else 'over'}weight)",
+            reason=(f"drift-to-target ({'under' if delta_value>0 else 'over'}weight)" if in_target
+                    else "not in target universe (liquidate)"),
         ))
 
     return trades
