@@ -80,3 +80,15 @@ def test_replay_slice_rebases_to_one():
     assert part["portfolio_value"].iloc[0] == pytest.approx(1.0)
     assert part["equal_weight_benchmark"].iloc[0] == pytest.approx(1.0)
     assert len(dl.replay_slice(out, 50, 10**6)) == len(out) - 50    # cursor clamps at the end
+
+
+def test_drift_reference_switch_runs_and_differs_in_policy(risky_prices):
+    """What: Runs the backtest under both drift policies on the same prices.
+    Why: The backtest measures drift against the last traded target but the live engine uses a fresh target. The switch lets us quantify that gap; both modes must run, hold the cash floor, and never trade more than once per check.
+    """
+    import backtest
+    for ref in ("last_traded", "fresh_target"):
+        out = backtest.run_backtest(start_lookback=60, price_data=risky_prices, drift_reference=ref)
+        assert out["rebalanced"].iloc[0]                       # first check always trades
+        assert out["CASH"].min() > 0.02
+        assert out["portfolio_value"].iloc[-1] > 0

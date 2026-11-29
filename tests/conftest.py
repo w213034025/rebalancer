@@ -58,8 +58,9 @@ class FakeOrder:
 
 class FakeClient:
     """Stands in for alpaca TradingClient. Records orders; never touches a network."""
-    def __init__(self, positions=None, cash=10_000.0):
+    def __init__(self, positions=None, cash=10_000.0, fail_on=None):
         self.orders, self._positions, self._cash = [], positions or [], cash
+        self.fail_on, self.attempts = fail_on, 0          # fail_on=3 -> the 3rd submit raises
 
     def get_all_positions(self):
         return self._positions
@@ -68,6 +69,9 @@ class FakeClient:
         return type("A", (), {"cash": str(self._cash)})()
 
     def submit_order(self, req):
+        self.attempts += 1
+        if self.fail_on and self.attempts == self.fail_on:
+            raise RuntimeError("insufficient buying power")
         self.orders.append(req)
         return FakeOrder()
 
