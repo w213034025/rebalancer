@@ -9,6 +9,34 @@
 > requirements apply in most jurisdictions — that is a legal question for a
 > licensed professional, not something this code addresses.
 
+## Quick start (install, run, test)
+
+Requires **Python 3.10+** and git. No API keys are needed for the dashboard or the tests.
+
+```bash
+git clone https://github.com/w213034025/rebalancer.git
+cd rebalancer
+./run.sh                 # creates .venv, installs requirements, opens the dashboard at http://localhost:8501
+./run.sh test            # 26 offline tests (no network, no keys, no broker); expect "26 passed"
+./run.sh test --demo     # same tests with plain-English narration of what each one proves
+./run.sh check           # dry-run rebalance cycle (needs network; keys only for broker positions)
+./run.sh backtest        # backtest + experimental ML comparison (needs network)
+```
+
+On Windows without bash, use: `python -m venv .venv`, activate it, `pip install -r requirements.txt`,
+then `streamlit run dashboard.py` or `python -m pytest -q`.
+
+The **dashboard** (`dashboard.py` + `dashboard_logic.py`) is simulation-only: it never imports
+`broker_alpaca.py`. Its default **Offline demo** mode uses generated prices and works with no network;
+**Yahoo Finance** mode uses live data. Saved runs go to the same SQLite file as the engine's audit log
+(`logs/rebalancer.sqlite3`). Dashboard pages: Overview & Rebalance, Backtest Replay, Backtest & Model,
+Run History, About & Methodology.
+
+**Tests** live in `tests/` (unit, integration, full-cycle system test with a stubbed broker). They prove the
+code's logic on seeded fake data; they do not prove the strategy is profitable.
+
+See `DEMO.md` for the demo script and `USER_GUIDE.md` for a plain-language walkthrough.
+
 ## What this is
 
 A systematic allocation + rebalancing engine for a fixed 5-stock universe
@@ -30,30 +58,32 @@ weekly-to-monthly.
 ## Project layout
 
 ```
-config.py            All tunable parameters (universe, caps, thresholds, costs)
-data_feed.py          yfinance price retrieval + validation
-optimizer.py           PyPortfolioOpt mean-variance optimization
-portfolio_state.py    Current weights, drift calc, trade sizing
-broker_alpaca.py      Alpaca paper-trading adapter
+config.py              All tunable parameters (universe, caps, thresholds, costs)
+data_feed.py           yfinance price retrieval + validation
+features.py            Feature engineering for the experimental forecaster
+forecaster.py          Experimental pooled ridge/LightGBM return forecaster (gated, NOT used live)
+optimizer.py           PyPortfolioOpt max-Sharpe optimization + cash buffer
+portfolio_state.py     Current weights, drift calc, trade sizing, out-of-universe handling
+broker_alpaca.py       Alpaca paper-trading adapter (dry-run by default)
 rebalance_engine.py    Orchestrates one full cycle, logs to SQLite
-scheduler.py          APScheduler process for calendar/threshold cadence
-backtest.py           Simple historical backtest vs equal-weight benchmark
-main.py               CLI entry point
+scheduler.py           APScheduler process for calendar/threshold cadence
+backtest.py            Historical backtest vs equal-weight benchmark (+ drift_reference switch)
+robustness_check.py    Multi-window robustness check; --drift-policy compares backtest vs live policy
+dashboard.py           Streamlit app (5 pages)
+dashboard_logic.py     Dashboard calculations, offline data, run history
+main.py                CLI entry point
+tests/                 26 offline tests (unit, integration, system)
+run.sh                 One-command runner
 ```
 
-## Setup
+## Paper trading setup (optional, CLI only)
+
+Create a **paper trading** account at https://alpaca.markets, then copy `.env.example` to `.env` and fill in:
 
 ```bash
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-```
-
-Create a **paper trading** account at https://alpaca.markets, then set:
-
-```bash
-export ALPACA_API_KEY="your_paper_key"
-export ALPACA_SECRET_KEY="your_paper_secret"
-export ALPACA_PAPER=true   # keep this true
+ALPACA_API_KEY=your_paper_key
+ALPACA_SECRET_KEY=your_paper_secret
+ALPACA_PAPER=true   # keep this true
 ```
 
 ## Usage
@@ -79,26 +109,6 @@ python main.py schedule
 Every cycle is logged to `logs/rebalancer.sqlite3` (target weights, actual
 weights, computed drift, trades attempted, whether they executed) so you
 can audit exactly what the optimizer decided and why, after the fact.
-
-## Quick start
-
-```bash
-cp .env.example .env     # only needed for the CLI/paper-trading path
-./run.sh                 # creates .venv, installs requirements, opens the dashboard
-./run.sh test            # 18 offline tests (no network, no keys, no broker)
-./run.sh check           # dry-run rebalance cycle (needs network)
-./run.sh backtest        # backtest + experimental ML comparison
-```
-
-The **dashboard** (`dashboard.py` + `dashboard_logic.py`) is simulation-only: it never imports
-`broker_alpaca.py`. Its default **Offline demo** mode uses generated prices and works with no network;
-**Yahoo Finance** mode uses live data. Saved runs go to the same SQLite file as the engine's audit log
-(`logs/rebalancer.sqlite3`).
-
-**Tests** live in `tests/` (unit, integration, full-cycle system test with a stubbed broker). They prove the
-code's logic on seeded fake data; they do not prove the strategy is profitable.
-
-See `DEMO.md` for the class demo script.
 
 ## Before you even think about going live
 

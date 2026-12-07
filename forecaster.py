@@ -9,8 +9,8 @@ the naive historical-mean baseline, on a held-out validation split — before
 it is ever wired into a live rebalancing decision. See the EDA notebook's
 "ML Forecaster Validation Gate" section for that check. Until that gate
 passes for a given configuration, the engine keeps using
-`mean_historical_return` and this module is inert — nothing here is called
-anywhere else in the codebase yet.
+`mean_historical_return` and this module is inert for recommendations: it is only
+called by the experimental ML path (USE_ML_FORECASTER, default off, and `backtest --compare-ml`).
 
 Design choices, and why:
   * Pooled across tickers, not one model per ticker. With only 5 assets,
